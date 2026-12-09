@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Turbo Turf Cup — 8-a-side arcade football</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1526; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  /* Read aloud, never shown: the status line screen readers announce. */
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* Touch controls, Mobile Legends style: a left thumb stick and a right-hand ability
+     cluster (one big SHOOT button with PASS / SPECIAL / SPRINT arced around it). Shown only
+     on coarse-pointer (touch) devices; the desktop game is unchanged. */
+  #touchui { display: none; }
+  @media (pointer: coarse) {
+    #touchui { display: block; }
+  }
+  .tbtn {
+    position: fixed; z-index: 5; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.55);
+    background: radial-gradient(circle at 35% 30%, rgba(70,90,130,0.85), rgba(10,16,28,0.72) 70%);
+    box-shadow: 0 2px 10px rgba(0,0,0,0.5), inset 0 0 12px rgba(0,0,0,0.45);
+    color: #f4f7fb; font: 800 12px system-ui, sans-serif; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  .tbtn:active { filter: brightness(1.5); transform: scale(0.94); }
+  /* The ability cluster, arced around the big attack button like a MOBA layout. */
+  #btn-shoot {
+    right: 24px; bottom: 26px; width: 88px; height: 88px; font-size: 15px;
+    border-color: #ffd75e; color: #ffe9a8;
+    background: radial-gradient(circle at 35% 30%, rgba(214,69,46,0.9), rgba(90,16,8,0.8) 72%);
+  }
+  #btn-pass { right: 126px; bottom: 30px; width: 66px; height: 66px; border-color: #7db4ff; color: #cfe6ff; }
+  #btn-special {
+    right: 40px; bottom: 128px; width: 70px; height: 70px;
+    border-color: #f2c94c; color: #f2c94c; font-size: 13px;
+  }
+  #btn-special.ready { animation: specialPulse 0.9s ease-in-out infinite; color: #fff3c4; }
+  @keyframes specialPulse {
+    0%, 100% { box-shadow: 0 0 6px rgba(242,201,76,0.5), inset 0 0 12px rgba(0,0,0,0.45); }
+    50% { box-shadow: 0 0 22px rgba(242,201,76,0.95), inset 0 0 12px rgba(0,0,0,0.45); }
+  }
+  #btn-sprint { right: 128px; bottom: 108px; width: 56px; height: 56px; font-size: 10px; }
+  #btn-lob { right: 204px; bottom: 34px; width: 58px; height: 58px; font-size: 11px; border-color: #b48cff; color: #e3d4ff; }
+  #btn-switch { left: 52px; bottom: 172px; width: 54px; height: 54px; font-size: 10px; }
+  #btn-rush { left: 118px; bottom: 176px; width: 54px; height: 54px; font-size: 10px; border-color: #ffd75e; color: #ffe9a8; }
+  #btn-pause {
+    top: 40px; right: 10px; width: 40px; height: 40px; font-size: 13px;
+    border-color: rgba(255,255,255,0.35);
+  }
+  #stick {
+    position: fixed; z-index: 5; left: 28px; bottom: 30px; width: 132px; height: 132px;
+    border-radius: 50%; border: 2px solid rgba(255,255,255,0.45);
+    background: radial-gradient(circle, rgba(10,16,28,0.25) 55%, rgba(10,16,28,0.55) 100%);
+    box-shadow: inset 0 0 18px rgba(0,0,0,0.5);
+    touch-action: none;
+  }
+  #stick-knob {
+    position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.65);
+    background: radial-gradient(circle at 35% 30%, rgba(255,255,255,0.75), rgba(140,160,190,0.55) 75%);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.55);
+    transform: translate(-50%, -50%);
+  }
+  /* Portrait phones get a rotate prompt: this game is played landscape, MOBA-style. */
+  #rotate { display: none; }
+  @media (pointer: coarse) and (orientation: portrait) {
+    #rotate {
+      display: flex; position: fixed; inset: 0; z-index: 20;
+      flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      background: rgba(6,10,18,0.94); color: #f4f7fb; text-align: center; padding: 24px;
+      font-family: system-ui, sans-serif;
+    }
+    #touchui { display: none; }
+  }
+  #rotate .big { font-size: 26px; font-weight: 900; color: #f2c94c; }
+  #rotate p { margin: 0; font-size: 15px; color: #aeb9c9; max-width: 300px; }
+  #btn-fullscreen {
+    margin-top: 8px; padding: 14px 28px; border-radius: 999px; border: 2px solid #f2c94c;
+    background: rgba(242,201,76,0.16); color: #ffe9a8; font: 800 16px system-ui, sans-serif;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Turbo Turf Cup: 8-a-side football. Move with WASD or the arrow keys, sprint with Shift, pass with X, hold and release Space to shoot, lob or slide tackle with K, and hold R to rush your keeper out. On touch screens, use the stick and buttons."></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+<div id="touchui" aria-hidden="true">
+  <div id="stick"><div id="stick-knob"></div></div>
+  <button class="tbtn" id="btn-switch" type="button">SWITCH</button>
+  <button class="tbtn" id="btn-rush" type="button">RUSH</button>
+  <button class="tbtn" id="btn-pause" type="button">| |</button>
+  <button class="tbtn" id="btn-shoot" type="button">SHOOT</button>
+  <button class="tbtn" id="btn-special" type="button">SPECIAL</button>
+  <button class="tbtn" id="btn-pass" type="button">PASS</button>
+  <button class="tbtn" id="btn-lob" type="button">LOB</button>
+  <button class="tbtn" id="btn-sprint" type="button">SPRINT</button>
+</div>
+<div id="rotate" aria-hidden="true">
+  <div class="big">ROTATE YOUR PHONE</div>
+  <p>Turbo Turf Cup is played in landscape, Mobile Legends style: stick on the left, skill buttons on the right.</p>
+  <button id="btn-fullscreen" type="button">PLAY FULLSCREEN</button>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
